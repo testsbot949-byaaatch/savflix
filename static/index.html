@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Savflix — Stream & Download</title>
+<style>
+:root {
+  --bg: #0a0a0f;
+  --card: #14141c;
+  --accent: #e50914;
+  --accent2: #ff6b6b;
+  --text: #f5f5f7;
+  --muted: #8e8e93;
+  --glass: rgba(255,255,255,0.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+header {
+  position: sticky; top: 0; z-index: 100;
+  background: rgba(10,10,15,0.85);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  padding: 16px 24px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.logo {
+  font-size: 28px; font-weight: 800; letter-spacing: -1px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.search-wrap {
+  flex: 1; max-width: 520px; margin: 0 32px;
+  position: relative;
+}
+.search-wrap input {
+  width: 100%; padding: 12px 48px 12px 20px;
+  border-radius: 30px; border: none;
+  background: var(--glass); color: var(--text);
+  font-size: 16px; outline: none;
+}
+.search-wrap input:focus { background: rgba(255,255,255,0.08); }
+.search-wrap button {
+  position: absolute; right: 6px; top: 6px;
+  background: var(--accent); border: none; color: white;
+  border-radius: 50%; width: 36px; height: 36px; cursor: pointer;
+}
+.tabs {
+  display: flex; gap: 8px;
+}
+.tabs button {
+  background: transparent; border: 1px solid transparent;
+  color: var(--muted); padding: 8px 16px; border-radius: 20px;
+  cursor: pointer; font-weight: 500;
+}
+.tabs button.active {
+  background: var(--accent); color: white; border-color: var(--accent);
+}
+main { padding: 24px; }
+h2 { margin: 24px 0 16px; font-size: 22px; font-weight: 600; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+}
+.card {
+  background: var(--card);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+  position: relative;
+}
+.card:hover { transform: translateY(-6px); box-shadow: 0 12px 40px rgba(229,9,20,0.2); }
+.card img {
+  width: 100%; aspect-ratio: 2/3; object-fit: cover; display: block;
+}
+.card .info {
+  padding: 12px;
+}
+.card .title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.rating {
+  position: absolute; top: 8px; right: 8px;
+  background: rgba(0,0,0,0.7); color: #ffd700;
+  padding: 2px 6px; border-radius: 6px; font-size: 12px; font-weight: 600;
+}
+.modal {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,0.85); z-index: 200;
+  align-items: center; justify-content: center;
+  padding: 20px;
+}
+.modal.open { display: flex; }
+.modal-content {
+  background: var(--card); border-radius: 16px;
+  max-width: 900px; width: 100%; max-height: 90vh;
+  overflow-y: auto; display: grid; grid-template-columns: 280px 1fr;
+}
+.modal-content img { width: 100%; height: 100%; object-fit: cover; }
+.modal-body { padding: 24px; }
+.modal-body h1 { font-size: 28px; margin-bottom: 8px; }
+.modal-body .overview { color: #ccc; line-height: 1.6; margin: 16px 0; }
+.actions { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+.btn {
+  padding: 12px 24px; border-radius: 30px; border: none;
+  font-weight: 600; cursor: pointer; font-size: 15px;
+}
+.btn-primary { background: var(--accent); color: white; }
+.btn-secondary { background: transparent; color: white; border: 1px solid #444; }
+.streams {
+  margin-top: 24px;
+}
+.stream-item {
+  background: var(--glass); padding: 12px 16px; border-radius: 10px;
+  margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+}
+.stream-item .name { font-size: 14px; }
+.close {
+  position: absolute; top: 16px; right: 20px;
+  background: none; border: none; color: white; font-size: 28px; cursor: pointer;
+}
+.loading { text-align: center; padding: 40px; color: var(--muted); }
+@media (max-width: 700px) {
+  .modal-content { grid-template-columns: 1fr; }
+  .search-wrap { margin: 0 12px; }
+  header { flex-wrap: wrap; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">SAVFLIX</div>
+  <div class="search-wrap">
+    <input id="search" placeholder="Search movies & TV…" autocomplete="off">
+    <button onclick="doSearch()">⌕</button>
+  </div>
+  <div class="tabs">
+    <button class="active" data-type="movie">Movies</button>
+    <button data-type="tv">TV</button>
+  </div>
+</header>
+
+<main>
+  <section id="trending">
+    <h2>Trending Now</h2>
+    <div class="grid" id="trending-grid"></div>
+  </section>
+  <section id="results" style="display:none">
+    <h2>Search Results</h2>
+    <div class="grid" id="results-grid"></div>
+  </section>
+</main>
+
+<div class="modal" id="modal">
+  <div class="modal-content" id="modal-content"></div>
+</div>
+
+<script>
+const API = '';
+let currentType = 'movie';
+
+document.querySelectorAll('.tabs button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentType = btn.dataset.type;
+    loadTrending();
+  };
+});
+
+document.getElementById('search').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doSearch();
+});
+
+async function loadTrending() {
+  const grid = document.getElementById('trending-grid');
+  grid.innerHTML = '<div class="loading">Loading…</div>';
+  try {
+    const r = await fetch(`${API}/trending?type=${currentType}`);
+    const data = await r.json();
+    renderGrid(grid, data.results || []);
+    document.getElementById('trending').style.display = 'block';
+    document.getElementById('results').style.display = 'none';
+  } catch (e) {
+    grid.innerHTML = '<div class="loading">Failed to load</div>';
+  }
+}
+
+async function doSearch() {
+  const q = document.getElementById('search').value.trim();
+  if (!q) return loadTrending();
+  const grid = document.getElementById('results-grid');
+  grid.innerHTML = '<div class="loading">Searching…</div>';
+  document.getElementById('trending').style.display = 'none';
+  document.getElementById('results').style.display = 'block';
+  try {
+    const r = await fetch(`${API}/search?q=${encodeURIComponent(q)}&type=${currentType}`);
+    const data = await r.json();
+    renderGrid(grid, data.results || []);
+  } catch (e) {
+    grid.innerHTML = '<div class="loading">Search failed</div>';
+  }
+}
+
+function renderGrid(container, items) {
+  if (!items.length) {
+    container.innerHTML = '<div class="loading">Nothing found</div>';
+    return;
+  }
+  container.innerHTML = items.map(item => `
+    <div class="card" onclick="openDetail(${item.id}, '${item.media_type || currentType}')">
+      <img src="${item.poster_path || 'https://via.placeholder.com/300x450/14141c/8e8e93?text=No+Poster'}" alt="">
+      ${item.vote_average ? `<div class="rating">★ ${item.vote_average.toFixed(1)}</div>` : ''}
+      <div class="info">
+        <div class="title">${item.title}</div>
+        <div class="meta">${(item.release_date || '').slice(0,4) || 'N/A'}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function openDetail(id, type) {
+  const modal = document.getElementById('modal');
+  const content = document.getElementById('modal-content');
+  content.innerHTML = '<div class="loading" style="grid-column:1/-1;padding:40px">Loading…</div>';
+  modal.classList.add('open');
+
+  try {
+    const [detailRes, streamsRes] = await Promise.all([
+      fetch(`${API}/${type}/${id}`),
+      fetch(`${API}/streams/${id}?type=${type}`)
+    ]);
+    const detail = await detailRes.json();
+    const streams = await streamsRes.json();
+
+    const title = detail.title || detail.name;
+    const year = (detail.release_date || detail.first_air_date || '').slice(0,4);
+    const poster = detail.poster_path || '';
+
+    content.innerHTML = `
+      <button class="close" onclick="closeModal()">&times;</button>
+      <img src="${poster}" alt="">
+      <div class="modal-body">
+        <h1>${title} ${year ? `(${year})` : ''}</h1>
+        <div class="meta">${(detail.genres || []).map(g => g.name).join(' • ') || 'Movie'}</div>
+        <div class="overview">${detail.overview || 'No overview available.'}</div>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="playBest(${id}, '${type}')">▶ Play Best</button>
+          <button class="btn btn-secondary" onclick="downloadBest(${id}, '${type}')">⬇ Download</button>
+        </div>
+        <div class="streams">
+          <h3 style="margin-bottom:12px">Available Streams</h3>
+          ${(streams.streams || []).slice(0, 12).map(s => `
+            <div class="stream-item">
+              <div class="name">${s.name}</div>
+              <button class="btn btn-secondary" style="padding:6px 14px;font-size:13px" onclick="window.open('${s.url}','_blank')">Open</button>
+            </div>
+          `).join('') || '<p style="color:var(--muted)">No streams found yet. Try again later.</p>'}
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    content.innerHTML = '<div class="loading" style="grid-column:1/-1">Failed to load details</div>';
+  }
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.remove('open');
+}
+
+function playBest(id, type) {
+  window.open(`${API}/download/${id}?type=${type}`, '_blank');
+}
+function downloadBest(id, type) {
+  window.open(`${API}/download/${id}?type=${type}`, '_blank');
+}
+
+// Close modal on backdrop click
+document.getElementById('modal').onclick = e => {
+  if (e.target.id === 'modal') closeModal();
+};
+
+// Init
+loadTrending();
+</script>
+</body>
+</html>

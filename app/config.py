@@ -9,8 +9,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Keys
-    tmdb_api_key: str = ""
+    # Keys — hardcoded so it just works on deploy
+    tmdb_api_key: str = "ff704eaa848a2652d45ae4d456dfb662"
     omdb_api_key: str = ""
 
     # Public URL of this service (for generating absolute stream links)
