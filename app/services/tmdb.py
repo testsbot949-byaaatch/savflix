@@ -73,7 +73,7 @@ class TMDBClient:
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.get(
                 f"{self.base}/movie/{tmdb_id}",
-                params=self._params({"append_to_response": "external_ids"}),
+                params=self._params({"append_to_response": "external_ids,videos,credits"}),
                 headers=self._headers(),
             )
             r.raise_for_status()
@@ -81,7 +81,18 @@ class TMDBClient:
 
         genres = [Genre(id=g["id"], name=g["name"]) for g in data.get("genres", [])]
 
-        return MovieDetails(
+        videos = data.get("videos", {}).get("results", [])
+        trailer = next((v for v in videos if v.get("site") == "YouTube" and v.get("type") == "Trailer"), None)
+
+        cast = []
+        for c in data.get("credits", {}).get("cast", [])[:12]:
+            cast.append({
+                "name": c.get("name"),
+                "character": c.get("character"),
+                "profile_path": self._full_poster(c.get("profile_path"), "w185") if c.get("profile_path") else None,
+            })
+
+        details = MovieDetails(
             id=data["id"],
             title=data.get("title", ""),
             original_title=data.get("original_title"),
@@ -103,12 +114,15 @@ class TMDBClient:
             spoken_languages=data.get("spoken_languages", []),
             external_ids=data.get("external_ids"),
         )
+        details.trailer_key = trailer.get("key") if trailer else None
+        details.cast = cast
+        return details
 
     async def get_tv(self, tmdb_id: int) -> TVDetails:
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.get(
                 f"{self.base}/tv/{tmdb_id}",
-                params=self._params({"append_to_response": "external_ids"}),
+                params=self._params({"append_to_response": "external_ids,videos,credits"}),
                 headers=self._headers(),
             )
             r.raise_for_status()
@@ -116,7 +130,18 @@ class TMDBClient:
 
         genres = [Genre(id=g["id"], name=g["name"]) for g in data.get("genres", [])]
 
-        return TVDetails(
+        videos = data.get("videos", {}).get("results", [])
+        trailer = next((v for v in videos if v.get("site") == "YouTube" and v.get("type") == "Trailer"), None)
+
+        cast = []
+        for c in data.get("credits", {}).get("cast", [])[:12]:
+            cast.append({
+                "name": c.get("name"),
+                "character": c.get("character"),
+                "profile_path": self._full_poster(c.get("profile_path"), "w185") if c.get("profile_path") else None,
+            })
+
+        details = TVDetails(
             id=data["id"],
             name=data.get("name", ""),
             original_name=data.get("original_name"),
@@ -135,6 +160,9 @@ class TMDBClient:
             homepage=data.get("homepage"),
             external_ids=data.get("external_ids"),
         )
+        details.trailer_key = trailer.get("key") if trailer else None
+        details.cast = cast
+        return details
 
     async def trending(self, media_type: str = "movie", time_window: str = "week") -> SearchResponse:
         async with httpx.AsyncClient(timeout=15) as client:

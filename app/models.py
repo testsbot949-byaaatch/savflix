@@ -1,7 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import Optional, List, Any
 
-
 class MediaItem(BaseModel):
     id: int
     title: str
@@ -16,18 +15,20 @@ class MediaItem(BaseModel):
     genre_ids: List[int] = []
     popularity: Optional[float] = None
 
-
 class SearchResponse(BaseModel):
     page: int = 1
     total_results: int = 0
     total_pages: int = 0
     results: List[MediaItem] = []
 
-
 class Genre(BaseModel):
     id: int
     name: str
 
+class CastMember(BaseModel):
+    name: str
+    character: Optional[str] = None
+    profile_path: Optional[str] = None
 
 class MovieDetails(BaseModel):
     id: int
@@ -51,7 +52,8 @@ class MovieDetails(BaseModel):
     spoken_languages: List[Any] = []
     external_ids: Optional[dict] = None
     omdb: Optional[dict] = None
-
+    trailer_key: Optional[str] = None
+    cast: List[CastMember] = []
 
 class TVDetails(BaseModel):
     id: int
@@ -72,7 +74,8 @@ class TVDetails(BaseModel):
     homepage: Optional[str] = None
     external_ids: Optional[dict] = None
     omdb: Optional[dict] = None
-
+    trailer_key: Optional[str] = None
+    cast: List[CastMember] = []
 
 class TorrentResult(BaseModel):
     title: str
@@ -86,7 +89,6 @@ class TorrentResult(BaseModel):
     info_hash: Optional[str] = None
     url: Optional[str] = None
 
-
 class ResolveResponse(BaseModel):
     tmdb_id: int
     title: str
@@ -95,9 +97,7 @@ class ResolveResponse(BaseModel):
     results: List[TorrentResult] = []
     sources_queried: List[str] = []
 
-
 class StreamObject(BaseModel):
-    """Format ready for Stremio-like clients, VLC, WebTorrent, etc."""
     name: str
     title: str
     url: str
@@ -107,7 +107,6 @@ class StreamObject(BaseModel):
     source: str
     infoHash: Optional[str] = None
     behaviorHints: Optional[dict] = None
-
 
 class StreamsResponse(BaseModel):
     tmdb_id: int
