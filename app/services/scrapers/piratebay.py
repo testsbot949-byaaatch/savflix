@@ -5,7 +5,6 @@ from typing import List
 from app.models import TorrentResult
 from app.services.scrapers.base import BaseScraper
 
-
 class PirateBayScraper(BaseScraper):
     name = "piratebay"
 
@@ -26,11 +25,9 @@ class PirateBayScraper(BaseScraper):
         for mirror in self.MIRRORS:
             try:
                 url = f"{mirror}/search/{clean_q}/1/99/0"
-                async with httpx.AsyncClient(
-                    timeout=self.timeout, follow_redirects=True, headers=self.headers
-                ) as client:
+                async with await self._get_client() as client:
                     r = await client.get(url)
-                    if r.status_code != 200 or "searchResult" not in r.text and "detLink" not in r.text:
+                    if r.status_code != 200 or ("searchResult" not in r.text and "detLink" not in r.text and "torrent" not in r.text.lower()):
                         continue
 
                     soup = BeautifulSoup(r.text, "lxml")

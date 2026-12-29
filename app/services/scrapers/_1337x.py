@@ -5,7 +5,6 @@ from typing import List
 from app.models import TorrentResult
 from app.services.scrapers.base import BaseScraper
 
-
 class X1337Scraper(BaseScraper):
     name = "1337x"
 
@@ -14,6 +13,7 @@ class X1337Scraper(BaseScraper):
         "https://1337x.to",
         "https://www.1337x.to",
         "https://1337x.st",
+        "https://1337x.gd",
     ]
 
     async def search(self, query: str) -> List[TorrentResult]:
@@ -23,28 +23,25 @@ class X1337Scraper(BaseScraper):
         for mirror in self.MIRRORS:
             try:
                 url = f"{mirror}/search/{clean_q}/1/"
-                async with httpx.AsyncClient(
-                    timeout=self.timeout, follow_redirects=True, headers=self.headers
-                ) as client:
+                async with await self._get_client() as client:
                     r = await client.get(url)
                     if r.status_code != 200:
                         continue
 
                     soup = BeautifulSoup(r.text, "lxml")
-                    rows = soup.select("table.table-list tbody tr")
+                    rows = soup.select("table.table-list tbody tr") or soup.select("tbody tr")
 
                     for row in rows:
                         try:
-                            name_el = row.select_one("td.name a:nth-of-type(2)") or row.select_one("td.coll-1 a")
+                            name_el = row.select_one("td.name a:nth-of-type(2)") or row.select_one("td.coll-1 a") or row.select_one("a[href*='/torrent/']")
                             if not name_el:
                                 continue
                             title = name_el.get_text(strip=True)
-                            detail_path = name_el.get("href", "")
+                            if not title or len(title) < 5:
+                                continue
 
-                            seeders = None
-                            leechers = None
+                            seeders = leechers = None
                             size = None
-
                             seeds_el = row.select_one("td.seeds") or row.select_one(".coll-2")
                             leech_el = row.select_one("td.leeches") or row.select_one(".coll-3")
                             size_el = row.select_one("td.size") or row.select_one(".coll-4")
@@ -62,22 +59,10 @@ class X1337Scraper(BaseScraper):
                             if size_el:
                                 size = size_el.get_text(strip=True).split("\n")[0].strip()
 
+                            # Magnet is usually on detail page; for speed we skip full fetch unless needed
                             magnet = None
                             info_hash = None
-                            if detail_path and len(results) < 8:
-                                try:
-                                    detail_url = mirror + detail_path if detail_path.startswith("/") else detail_path
-                                    dr = await client.get(detail_url)
-                                    if dr.status_code == 200:
-                                        dsoup = BeautifulSoup(dr.text, "lxml")
-                                        mag = dsoup.select_one('a[href^="magnet:"]')
-                                        if mag:
-                                            magnet = mag["href"]
-                                            hm = re.search(r"btih:([a-fA-F0-9]{40})", magnet)
-                                            if hm:
-                                                info_hash = hm.group(1).lower()
-                                except Exception:
-                                    pass
+                            detail_path = name_el.get("href", "")
 
                             results.append(
                                 TorrentResult(
@@ -92,14 +77,13 @@ class X1337Scraper(BaseScraper):
                                     url=detail_path,
                                 )
                             )
-
                             if len(results) >= self.max_results:
                                 return results
                         except Exception:
                             continue
 
                     if results:
-                        break
+                        return results
             except Exception:
                 continue
 

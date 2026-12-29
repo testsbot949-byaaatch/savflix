@@ -1,10 +1,11 @@
 from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Optional
+import httpx
 from app.models import TorrentResult
 from app.config import get_settings
+from app.services.scrapers.proxy import proxy_manager
 
 settings = get_settings()
-
 
 class BaseScraper(ABC):
     name: str = "base"
@@ -18,9 +19,20 @@ class BaseScraper(ABC):
             "Accept-Language": "en-US,en;q=0.5",
         }
 
+    async def _get_client(self) -> httpx.AsyncClient:
+        """Create a client that optionally uses a rotating free proxy."""
+        proxy = await proxy_manager.get_random_proxy()
+        kwargs = {
+            "timeout": self.timeout,
+            "follow_redirects": True,
+            "headers": self.headers,
+        }
+        if proxy:
+            kwargs["proxy"] = proxy
+        return httpx.AsyncClient(**kwargs)
+
     @abstractmethod
     async def search(self, query: str) -> List[TorrentResult]:
-        """Search for torrents matching the query."""
         pass
 
     def _guess_quality(self, title: str) -> str:
