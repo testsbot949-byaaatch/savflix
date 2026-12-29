@@ -40,7 +40,7 @@ h2 { font-size:20px; margin:16px 0 12px; font-weight:700; }
 .btn.secondary { background:#2a2a32; }
 .stream { background:#1f1f28; padding:10px 12px; border-radius:8px; margin:6px 0; display:flex; justify-content:space-between; align-items:center; font-size:13px; }
 .close { position:absolute; top:12px; right:16px; background:none; border:none; color:white; font-size:28px; cursor:pointer; z-index:10; }
-.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:200px; display:flex; align-items:center; justify-content:center; color:#888; }
+.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:120px; display:flex; align-items:center; justify-content:center; color:#888; padding:16px; text-align:center; }
 .form { max-width:400px; margin:20px auto; }
 .form input { width:100%; padding:12px; margin:8px 0; border-radius:8px; border:1px solid #333; background:#1a1a22; color:white; }
 @media (min-width:768px) { .carousel-card { flex:0 0 180px; } .grid { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); } }
@@ -163,66 +163,82 @@ async function search() {
 async function openDetail(id, type) {
   const modal = document.getElementById('modal');
   const inner = document.getElementById('modal-inner');
-  inner.innerHTML = '<div style="padding:40px;text-align:center">Loading…</div>';
+  inner.innerHTML = '<div style="padding:40px;text-align:center">Loading details…</div>';
   modal.classList.add('open');
-  try {
-    const [d, s] = await Promise.all([
-      fetch(`/${type}/${id}`).then(r=>r.json()),
-      fetch(`/streams/${id}?type=${type}`).then(r=>r.json()).catch(()=>({streams:[]}))
-    ]);
-    const title = d.title || d.name;
-    const year = (d.release_date || d.first_air_date || '').slice(0,4);
-    const trailerHtml = d.trailer_key
-      ? `<div class="trailer"><iframe src="https://www.youtube.com/embed/${d.trailer_key}?autoplay=0" allowfullscreen></iframe></div>`
-      : '<div class="trailer" style="display:flex;align-items:center;justify-content:center;color:#666">No trailer available</div>';
-    const castHtml = (d.cast||[]).length
-      ? `<h3 style="margin:16px 0 8px">Cast</h3><div class="cast">${d.cast.map(c => `
-          <div class="cast-item">
-            <img src="${c.profile_path||''}" alt="" onerror="this.style.display='none'">
-            <div>${c.name}</div>
-            <div style="color:#888;font-size:11px">${c.character||''}</div>
-          </div>
-        `).join('')}</div>`
-      : '';
-    const streamsHtml = (s.streams||[]).length
-      ? s.streams.slice(0,15).map(st => `
-          <div class="stream">
-            <span>${st.name}</span>
-            <button class="btn secondary" style="padding:6px 12px;margin:0" onclick="copyMagnet('${st.url}')">Copy Magnet</button>
-          </div>
-        `).join('')
-      : '<p style="color:#888;margin:12px 0">No torrents found. Scrapers are often blocked by torrent sites from cloud servers.</p>';
 
-    inner.innerHTML = `
-      <button class="close" onclick="closeModal()">&times;</button>
-      ${trailerHtml}
-      <div class="modal-body">
-        <h1 style="font-size:24px;margin-bottom:8px">${title} ${year?`(${year})`:''}</h1>
-        <p style="color:#aaa;margin:12px 0;line-height:1.5">${d.overview||''}</p>
-        ${castHtml}
-        <div class="player-area" id="player-area">
-          Select a stream below and copy the magnet, then open it in a torrent client or WebTorrent app to stream/download.
-        </div>
-        <div style="margin-top:8px"><strong>Available Streams</strong>
-          ${streamsHtml}
-        </div>
-      </div>
-    `;
-    if (token) {
-      fetch('/auth/history', {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({ tmdb_id: id, media_type: type, title, poster_path: d.poster_path })
-      }).catch(()=>{});
-    }
-  } catch(e) {
+  // Load details first so modal isn't stuck
+  let d;
+  try {
+    const r = await fetch(`/${type}/${id}`);
+    if (!r.ok) throw new Error('details failed');
+    d = await r.json();
+  } catch (e) {
     inner.innerHTML = '<div style="padding:40px">Failed to load details</div>';
+    return;
+  }
+
+  const title = d.title || d.name;
+  const year = (d.release_date || d.first_air_date || '').slice(0,4);
+  const trailerHtml = d.trailer_key
+    ? `<div class="trailer"><iframe src="https://www.youtube.com/embed/${d.trailer_key}" allowfullscreen></iframe></div>`
+    : '<div class="trailer" style="display:flex;align-items:center;justify-content:center;color:#666">No trailer available</div>';
+  const castHtml = (d.cast||[]).length
+    ? `<h3 style="margin:16px 0 8px">Cast</h3><div class="cast">${d.cast.map(c => `
+        <div class="cast-item">
+          <img src="${c.profile_path||''}" alt="" onerror="this.style.display='none'">
+          <div>${c.name}</div>
+          <div style="color:#888;font-size:11px">${c.character||''}</div>
+        </div>
+      `).join('')}</div>`
+    : '';
+
+  inner.innerHTML = `
+    <button class="close" onclick="closeModal()">&times;</button>
+    ${trailerHtml}
+    <div class="modal-body">
+      <h1 style="font-size:24px;margin-bottom:8px">${title} ${year?`(${year})`:''}</h1>
+      <p style="color:#aaa;margin:12px 0;line-height:1.5">${d.overview||''}</p>
+      ${castHtml}
+      <div class="player-area" id="player-area">Looking for streams…</div>
+      <div id="streams-container"><strong>Available Streams</strong><div id="streams-list">Loading streams…</div></div>
+    </div>
+  `;
+
+  // Load streams separately so details show immediately
+  try {
+    const sr = await fetch(`/streams/${id}?type=${type}`);
+    const s = sr.ok ? await sr.json() : {streams:[]};
+    const list = document.getElementById('streams-list');
+    const area = document.getElementById('player-area');
+    if ((s.streams||[]).length) {
+      area.textContent = 'Select a stream and copy the magnet, then open it in a torrent client to stream/download.';
+      list.innerHTML = s.streams.slice(0,12).map(st => `
+        <div class="stream">
+          <span>${st.name}</span>
+          <button class="btn secondary" style="padding:6px 12px;margin:0" onclick="copyMagnet('${st.url}')">Copy Magnet</button>
+        </div>
+      `).join('');
+    } else {
+      area.textContent = 'No torrents found right now. Scrapers are often blocked.';
+      list.innerHTML = '<p style="color:#888">No streams available.</p>';
+    }
+  } catch (e) {
+    document.getElementById('player-area').textContent = 'Failed to load streams.';
+    document.getElementById('streams-list').innerHTML = '';
+  }
+
+  if (token) {
+    fetch('/auth/history', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ tmdb_id: id, media_type: type, title, poster_path: d.poster_path })
+    }).catch(()=>{});
   }
 }
 
 function copyMagnet(magnet) {
   navigator.clipboard.writeText(magnet).then(() => {
-    alert('Magnet copied! Open it in a torrent client (qBittorrent, WebTorrent, etc.) to stream or download.');
+    alert('Magnet copied! Open it in a torrent client to stream or download.');
   }).catch(() => {
     prompt('Copy this magnet:', magnet);
   });

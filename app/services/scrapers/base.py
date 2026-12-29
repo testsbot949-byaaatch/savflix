@@ -11,7 +11,7 @@ class BaseScraper(ABC):
     name: str = "base"
 
     def __init__(self):
-        self.timeout = settings.scraper_timeout
+        self.timeout = 8  # shorter so UI doesn't hang
         self.max_results = settings.max_results_per_source
         self.headers = {
             "User-Agent": settings.user_agent,
@@ -20,7 +20,6 @@ class BaseScraper(ABC):
         }
 
     async def _get_client(self) -> httpx.AsyncClient:
-        """Create a client that optionally uses a rotating free proxy."""
         proxy = await proxy_manager.get_random_proxy()
         kwargs = {
             "timeout": self.timeout,
