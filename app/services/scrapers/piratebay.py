@@ -14,6 +14,9 @@ class PirateBayScraper(BaseScraper):
         "https://tpb.party",
         "https://piratebay.party",
         "https://thepiratebay10.org",
+        "https://pirateproxy.live",
+        "https://thepiratebay.zone",
+        "https://ukpirate.co",
     ]
 
     async def search(self, query: str) -> List[TorrentResult]:
@@ -27,33 +30,35 @@ class PirateBayScraper(BaseScraper):
                     timeout=self.timeout, follow_redirects=True, headers=self.headers
                 ) as client:
                     r = await client.get(url)
-                    if r.status_code != 200:
+                    if r.status_code != 200 or "searchResult" not in r.text and "detLink" not in r.text:
                         continue
 
                     soup = BeautifulSoup(r.text, "lxml")
-                    rows = soup.select("#searchResult tr") or soup.select("table#searchResult tr")
+                    rows = soup.select("#searchResult tr") or soup.select("table#searchResult tr") or soup.select("tr")
 
                     for row in rows[1:]:
                         try:
-                            name_el = row.select_one("a.detLink") or row.select_one(".detName a")
+                            name_el = row.select_one("a.detLink") or row.select_one(".detName a") or row.select_one("a[href*='/torrent/']")
                             if not name_el:
                                 continue
                             title = name_el.get_text(strip=True)
+                            if not title or len(title) < 5:
+                                continue
 
                             magnet_el = row.select_one('a[href^="magnet:"]')
                             magnet = magnet_el["href"] if magnet_el else None
 
-                            tds = row.select("td")
                             seeders = leechers = None
-                            if len(tds) >= 6:
+                            tds = row.select("td")
+                            if len(tds) >= 3:
                                 try:
-                                    seeders = int(tds[-2].get_text(strip=True))
-                                    leechers = int(tds[-1].get_text(strip=True))
-                                except ValueError:
+                                    seeders = int(re.sub(r"[^0-9]", "", tds[-2].get_text(strip=True) or "0") or 0)
+                                    leechers = int(re.sub(r"[^0-9]", "", tds[-1].get_text(strip=True) or "0") or 0)
+                                except Exception:
                                     pass
 
                             size = None
-                            desc = row.select_one(".detDesc")
+                            desc = row.select_one(".detDesc") or row.select_one("font")
                             if desc:
                                 m = re.search(r"Size\s+([\d.]+\s*[KMG]i?B)", desc.get_text(), re.I)
                                 if m:
@@ -61,7 +66,7 @@ class PirateBayScraper(BaseScraper):
 
                             info_hash = None
                             if magnet:
-                                hm = re.search(r"btih:([a-fA-F0-9]{40})", magnet)
+                                hm = re.search(r"btih:([a-fA-F0-9]{40})", magnet, re.I)
                                 if hm:
                                     info_hash = hm.group(1).lower()
 
@@ -78,14 +83,13 @@ class PirateBayScraper(BaseScraper):
                                     url=name_el.get("href"),
                                 )
                             )
-
                             if len(results) >= self.max_results:
                                 return results
                         except Exception:
                             continue
 
                     if results:
-                        break
+                        return results
             except Exception:
                 continue
 
