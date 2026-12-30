@@ -7,32 +7,27 @@ from app.services.scrapers.base import BaseScraper
 class YTSScraper(BaseScraper):
     name = "yts"
 
-    # Official / mirror APIs that return JSON + magnets/hashes directly
+    # Current working mirrors (domains change often)
     APIS = [
-        "https://yts.mx/api/v2/list_movies.json",
+        "https://yts.gg/api/v2/list_movies.json",
+        "https://yts.pw/api/v2/list_movies.json",
+        "https://yts.am/api/v2/list_movies.json",
         "https://movies-api.accel.li/api/v2/list_movies.json",
-        "https://yts.lt/api/v2/list_movies.json",
     ]
 
     TRACKERS = [
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.demonii.com:1337/announce",
-        "udp://tracker.openbittorrent.com:6969/announce",
         "udp://exodus.desync.com:6969/announce",
     ]
 
     async def search(self, query: str) -> List[TorrentResult]:
         results: List[TorrentResult] = []
-        params = {
-            "query_term": query,
-            "limit": 20,
-            "sort_by": "seeds",
-            "order_by": "desc",
-        }
+        params = {"query_term": query, "limit": 15, "sort_by": "seeds", "order_by": "desc"}
 
         for api in self.APIS:
             try:
-                async with httpx.AsyncClient(timeout=12, follow_redirects=True) as client:
+                async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
                     r = await client.get(api, params=params)
                     if r.status_code != 200:
                         continue
@@ -42,13 +37,11 @@ class YTSScraper(BaseScraper):
                     movies = data.get("data", {}).get("movies") or []
                     for movie in movies:
                         title_base = movie.get("title_long") or movie.get("title", "")
-                        year = movie.get("year")
                         for t in movie.get("torrents", []):
                             quality = t.get("quality", "Unknown")
                             size = t.get("size", "")
                             seeds = t.get("seeds") or 0
-                            peers = t.get("peers") or 0
-                            info_hash = t.get("hash", "").lower()
+                            info_hash = (t.get("hash") or "").lower()
                             if not info_hash:
                                 continue
                             dn = urllib.parse.quote(f"{title_base} [{quality}]")
@@ -60,7 +53,7 @@ class YTSScraper(BaseScraper):
                                     magnet=magnet,
                                     size=size,
                                     seeders=seeds,
-                                    leechers=peers,
+                                    leechers=t.get("peers") or 0,
                                     source=self.name,
                                     quality=quality,
                                     info_hash=info_hash,
