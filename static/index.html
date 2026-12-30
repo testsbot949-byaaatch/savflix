@@ -42,12 +42,11 @@ h2 { font-size:20px; margin:16px 0 12px; font-weight:700; }
 .stream { background:#1f1f28; padding:12px; border-radius:10px; margin:8px 0; display:flex; justify-content:space-between; align-items:center; font-size:13px; gap:8px; }
 .stream span { flex:1; user-select:none; -webkit-user-select:none; }
 .close { position:absolute; top:12px; right:16px; background:rgba(0,0,0,0.6); border:none; color:white; font-size:24px; cursor:pointer; z-index:10; width:36px; height:36px; border-radius:50%; }
-.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:280px; display:flex; align-items:center; justify-content:center; color:#aaa; overflow:hidden; position:relative; font-size:14px; text-align:center; padding:16px; }
-.player-area video, .player-area iframe { width:100%; max-height:70vh; background:#000; border:none; }
-.debug { font-family:monospace; font-size:12px; color:#0f0; background:#111; padding:8px; border-radius:6px; margin-top:8px; white-space:pre-wrap; word-break:break-all; }
+.player-area { background:#111; margin:12px 0; border-radius:12px; min-height:200px; color:#aaa; overflow:hidden; position:relative; font-size:14px; text-align:center; padding:12px; }
+.player-area iframe { width:100%; height:60vh; border:none; background:#000; margin-top:8px; }
+.debug { font-family:monospace; font-size:11px; color:#0f0; background:#000; padding:8px; border-radius:6px; margin:8px 0; white-space:pre-wrap; word-break:break-all; text-align:left; }
 .form { max-width:400px; margin:20px auto; }
 .form input { width:100%; padding:12px; margin:8px 0; border-radius:8px; border:1px solid #333; background:#1a1a22; color:white; }
-.status { font-size:13px; color:#aaa; line-height:1.4; padding:16px; text-align:center; }
 @media (min-width:768px) { .carousel-card { flex:0 0 180px; } .grid { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); } }
 </style>
 </head>
@@ -112,9 +111,7 @@ async function loadConfig() {
       const c = await r.json();
       webtorBase = (c.webtor_url || '').replace(/\/$/, '');
     }
-  } catch (e) {
-    console.log('config error', e);
-  }
+  } catch (e) {}
 }
 
 function authHeaders() {
@@ -218,7 +215,7 @@ async function openDetail(id, type) {
       ${castHtml}
       <div class="player-area" id="player-area">
         Select a stream and tap <strong>Play</strong>.<br>
-        <div class="debug" id="debug">webtorBase: ${webtorBase || '(not set - using internal streamer)'}</div>
+        <div class="debug">webtorBase: ${webtorBase || '(not set)'}</div>
       </div>
       <div id="streams-container"><strong>Available Streams</strong><div id="streams-list">Loading streams…</div></div>
     </div>
@@ -256,62 +253,21 @@ async function openDetail(id, type) {
 
 function playStream(magnet) {
   const area = document.getElementById('player-area');
-  const debug = (msg) => {
-    area.innerHTML = `<div style="color:#0f0;font-family:monospace;font-size:13px;line-height:1.5;padding:12px">${msg}</div>`;
-  };
-
-  if (webtorBase) {
-    const showUrl = webtorBase + '/show?magnet=' + encodeURIComponent(magnet);
-    debug(`Using self-hosted Webtor<br>URL: ${showUrl}<br>Loading iframe…`);
-    setTimeout(() => {
-      area.innerHTML = `<iframe src="${showUrl}" style="width:100%;height:70vh;border:none;background:#000" allowfullscreen></iframe>`;
-    }, 800);
+  if (!webtorBase) {
+    area.innerHTML = `<div style="color:#e50914">WEBTOR_URL is not set on the server.<br>Set it to your self-hosted Webtor domain and redeploy.</div>`;
     return;
   }
 
-  // Internal streamer path
-  const src = '/stream?magnet=' + encodeURIComponent(magnet);
-  debug(`Internal streamer (WEBTOR_URL not set)<br>Requesting: ${src}<br>Starting…`);
-
-  setTimeout(() => {
-    area.innerHTML = `
-      <div style="width:100%">
-        <video id="player" controls playsinline style="width:100%;background:#000"></video>
-        <div class="debug" id="live-debug">Connecting…</div>
-      </div>
-    `;
-    const video = document.getElementById('player');
-    const live = document.getElementById('live-debug');
-    let started = Date.now();
-
-    const update = (extra = '') => {
-      const secs = Math.floor((Date.now() - started) / 1000);
-      live.textContent = `time: ${secs}s | readyState: ${video.readyState} | networkState: ${video.networkState} ${extra}`;
-    };
-
-    video.src = src;
-    video.addEventListener('loadstart', () => update('loadstart'));
-    video.addEventListener('progress', () => update('progress'));
-    video.addEventListener('waiting', () => update('waiting'));
-    video.addEventListener('canplay', () => update('canplay'));
-    video.addEventListener('error', () => {
-      update('ERROR');
-      live.style.color = '#e50914';
-      live.textContent += ' | Stream endpoint failed or returned nothing';
-    });
-
-    const t = setInterval(() => {
-      if (!document.getElementById('player')) { clearInterval(t); return; }
-      update();
-      if (Date.now() - started > 180000) {
-        clearInterval(t);
-        live.style.color = '#e50914';
-        live.textContent = 'Timed out after 3 min. Internal streamer is not producing data. Set WEBTOR_URL.';
-      }
-    }, 1000);
-
-    video.play().catch(e => update('play() rejected: ' + e.message));
-  }, 600);
+  const showUrl = webtorBase + '/show?magnet=' + encodeURIComponent(magnet);
+  area.innerHTML = `
+    <div>
+      <div class="debug">Webtor URL:<br>${showUrl}</div>
+      <button class="btn" onclick="window.open('${showUrl}', '_blank')">Open player in new tab</button>
+      <button class="btn secondary" onclick="document.getElementById('webtor-frame').src='${showUrl}'">Reload iframe</button>
+      <iframe id="webtor-frame" src="${showUrl}" allowfullscreen></iframe>
+      <div style="font-size:12px;color:#666;margin-top:6px">If the box above stays black, tap “Open player in new tab” to test the Webtor instance directly.</div>
+    </div>
+  `;
 }
 
 function downloadStream(magnet) {
@@ -319,8 +275,7 @@ function downloadStream(magnet) {
     window.open(webtorBase + '/show?magnet=' + encodeURIComponent(magnet), '_blank');
     return;
   }
-  const src = '/stream?magnet=' + encodeURIComponent(magnet);
-  window.open(src, '_blank');
+  alert('WEBTOR_URL not set');
 }
 
 function closeModal() {
