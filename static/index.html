@@ -40,13 +40,12 @@ h2 { font-size:20px; margin:16px 0 12px; font-weight:700; }
 .btn { background:var(--accent); color:white; border:none; padding:10px 16px; border-radius:20px; font-weight:600; margin:4px 4px 4px 0; cursor:pointer; font-size:13px; }
 .btn.secondary { background:#2a2a32; }
 .stream { background:#1f1f28; padding:12px; border-radius:10px; margin:8px 0; display:flex; justify-content:space-between; align-items:center; font-size:13px; gap:8px; }
-.stream span { flex:1; }
+.stream span { flex:1; user-select:none; -webkit-user-select:none; }
 .close { position:absolute; top:12px; right:16px; background:rgba(0,0,0,0.6); border:none; color:white; font-size:24px; cursor:pointer; z-index:10; width:36px; height:36px; border-radius:50%; }
-.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:220px; display:flex; align-items:center; justify-content:center; color:#888; overflow:hidden; position:relative; }
-.player-area iframe { width:100%; height:420px; border:none; border-radius:12px; }
+.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:180px; display:flex; align-items:center; justify-content:center; color:#888; overflow:hidden; position:relative; padding:16px; text-align:center; }
 .form { max-width:400px; margin:20px auto; }
 .form input { width:100%; padding:12px; margin:8px 0; border-radius:8px; border:1px solid #333; background:#1a1a22; color:white; }
-.status { font-size:12px; color:#aaa; margin-top:6px; }
+.status { font-size:13px; color:#aaa; line-height:1.4; }
 @media (min-width:768px) { .carousel-card { flex:0 0 180px; } .grid { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); } }
 </style>
 </head>
@@ -203,9 +202,7 @@ async function openDetail(id, type) {
       <p style="color:#aaa;margin:12px 0;line-height:1.5">${d.overview||''}</p>
       ${castHtml}
       <div class="player-area" id="player-area">
-        <div style="text-align:center;padding:20px">
-          Select a stream below and hit <strong>Play</strong> to watch in-site.
-        </div>
+        <div class="status">Select a stream and tap <strong>Play</strong> or <strong>Download</strong>.</div>
       </div>
       <div id="streams-container"><strong>Available Streams</strong><div id="streams-list">Loading streams…</div></div>
     </div>
@@ -243,22 +240,20 @@ async function openDetail(id, type) {
 
 function playStream(magnet) {
   const area = document.getElementById('player-area');
-  area.innerHTML = '<div class="status">Loading player…</div>';
   const url = 'https://webtor.io/show?magnet=' + encodeURIComponent(magnet);
-  area.innerHTML = `<iframe src="${url}" allowfullscreen></iframe>`;
+  window.open(url, '_blank', 'noopener');
+  area.innerHTML = '<div class="status">Player opened in a new tab.<br>It loads the torrent on their servers and streams it instantly (works with normal seeders).<br>Come back here anytime.</div>';
 }
 
 function downloadStream(magnet) {
   const area = document.getElementById('player-area');
-  area.innerHTML = '<div class="status">Opening download…</div>';
   const url = 'https://webtor.io/show?magnet=' + encodeURIComponent(magnet);
-  area.innerHTML = `<iframe src="${url}" allowfullscreen></iframe><div class="status">Use the Download button inside the player for the file.</div>`;
+  window.open(url, '_blank', 'noopener');
+  area.innerHTML = '<div class="status">Download page opened in a new tab.<br>Use the Download button inside it for the file.</div>';
 }
 
 function closeModal() {
   document.getElementById('modal').classList.remove('open');
-  const area = document.getElementById('player-area');
-  if (area) area.innerHTML = '';
 }
 
 async function login() {
