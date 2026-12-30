@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 import os
 
-from app.routers import search, media, resolve, auth
+from app.routers import search, media, resolve, auth, stream
 from app.config import get_settings
 from app.database import init_db
 
@@ -19,7 +19,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Savflix",
     description="Premium movie resolver with auth, history & downloads",
-    version="1.2.0",
+    version="1.3.0",
     default_response_class=ORJSONResponse,
     lifespan=lifespan,
 )
@@ -36,6 +36,7 @@ app.include_router(search.router)
 app.include_router(media.router)
 app.include_router(resolve.router)
 app.include_router(auth.router)
+app.include_router(stream.router)
 
 static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
 if os.path.isdir(static_dir):
