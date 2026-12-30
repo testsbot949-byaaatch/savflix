@@ -250,7 +250,7 @@ function playStream(magnet) {
     <div class="player-status" id="player-status">
       <div>
         <div class="spinner"></div>
-        <div id="status-text">Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">This can take 15-60 seconds</small></div>
+        <div id="status-text">Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">Can take up to 3 minutes</small></div>
       </div>
     </div>
     <video id="player" controls playsinline style="width:100%;background:#000"></video>
@@ -268,7 +268,7 @@ function playStream(magnet) {
   };
 
   video.addEventListener('loadstart', () => {
-    updateStatus('Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">This can take 15-60 seconds</small>');
+    updateStatus('Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">Can take up to 3 minutes</small>');
   });
   video.addEventListener('progress', () => {
     updateStatus('Receiving data…<br>Buffering first pieces');
@@ -284,14 +284,14 @@ function playStream(magnet) {
     status.classList.add('hidden');
   });
   video.addEventListener('error', () => {
-    // Don't fail immediately — wait a bit in case it's just slow
+    // Wait at least 3 minutes before showing failure
     setTimeout(() => {
       if (video.readyState < 2 && !errorShown) {
         errorShown = true;
         status.classList.remove('hidden');
         status.innerHTML = '<div style="color:#e50914">Stream is taking longer than usual.<br>Try another torrent or wait a bit more.<br><small>High seed count does not always mean instant peers.</small></div>';
       }
-    }, 20000);
+    }, 180000); // 3 minutes
   });
 
   // Periodic status update while waiting
@@ -302,7 +302,10 @@ function playStream(magnet) {
     }
     const secs = Math.floor((Date.now() - started) / 1000);
     if (secs > 5 && video.readyState < 2) {
-      updateStatus(`Connecting to torrent… (${secs}s)<br>Finding peers & downloading first pieces<br><small style="color:#666">Popular torrents usually start in 15-45s</small>`);
+      const mins = Math.floor(secs / 60);
+      const rem = secs % 60;
+      const timeStr = mins > 0 ? `${mins}m ${rem}s` : `${secs}s`;
+      updateStatus(`Connecting to torrent… (${timeStr})<br>Finding peers & downloading first pieces<br><small style="color:#666">Will keep trying for up to 3+ minutes</small>`);
     }
   }, 3000);
 
