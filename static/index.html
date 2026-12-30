@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Savflix</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<script src="https://cdn.jsdelivr.net/npm/webtorrent@2.5.9/webtorrent.min.js"></script>
 <style>
 :root { --bg:#0b0b10; --surface:#15151c; --accent:#e50914; --text:#fff; --muted:#9a9aa0; --card:#1c1c24; }
 * { box-sizing:border-box; margin:0; padding:0; }
@@ -43,8 +42,8 @@ h2 { font-size:20px; margin:16px 0 12px; font-weight:700; }
 .stream { background:#1f1f28; padding:12px; border-radius:10px; margin:8px 0; display:flex; justify-content:space-between; align-items:center; font-size:13px; gap:8px; }
 .stream span { flex:1; }
 .close { position:absolute; top:12px; right:16px; background:rgba(0,0,0,0.6); border:none; color:white; font-size:24px; cursor:pointer; z-index:10; width:36px; height:36px; border-radius:50%; }
-.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:180px; display:flex; align-items:center; justify-content:center; color:#888; overflow:hidden; }
-.player-area video { width:100%; height:auto; max-height:420px; }
+.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:220px; display:flex; align-items:center; justify-content:center; color:#888; overflow:hidden; position:relative; }
+.player-area iframe { width:100%; height:420px; border:none; border-radius:12px; }
 .form { max-width:400px; margin:20px auto; }
 .form input { width:100%; padding:12px; margin:8px 0; border-radius:8px; border:1px solid #333; background:#1a1a22; color:white; }
 .status { font-size:12px; color:#aaa; margin-top:6px; }
@@ -103,7 +102,6 @@ h2 { font-size:20px; margin:16px 0 12px; font-weight:700; }
 
 <script>
 let token = localStorage.getItem('savflix_token');
-let client = null;
 
 function authHeaders() {
   return token ? { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
@@ -206,8 +204,7 @@ async function openDetail(id, type) {
       ${castHtml}
       <div class="player-area" id="player-area">
         <div style="text-align:center;padding:20px">
-          Select a stream below and hit <strong>Play</strong> to watch in-site.<br>
-          <span style="font-size:12px;color:#666">(Browser streaming works best with WebRTC-friendly torrents)</span>
+          Select a stream below and hit <strong>Play</strong> to watch in-site.
         </div>
       </div>
       <div id="streams-container"><strong>Available Streams</strong><div id="streams-list">Loading streams…</div></div>
@@ -219,11 +216,11 @@ async function openDetail(id, type) {
     const s = sr.ok ? await sr.json() : {streams:[]};
     const list = document.getElementById('streams-list');
     if ((s.streams||[]).length) {
-      list.innerHTML = s.streams.slice(0,12).map((st, idx) => `
+      list.innerHTML = s.streams.slice(0,12).map((st) => `
         <div class="stream">
           <span>${st.name}</span>
           <div>
-            <button class="btn" onclick="playStream('${st.url.replace(/'/g, "\\'")}', ${idx})">Play</button>
+            <button class="btn" onclick="playStream('${st.url.replace(/'/g, "\\'")}')">Play</button>
             <button class="btn secondary" onclick="downloadStream('${st.url.replace(/'/g, "\\'")}')">Download</button>
           </div>
         </div>
@@ -244,75 +241,24 @@ async function openDetail(id, type) {
   }
 }
 
-function ensureClient() {
-  if (!client) client = new WebTorrent();
-  return client;
+function playStream(magnet) {
+  const area = document.getElementById('player-area');
+  area.innerHTML = '<div class="status">Loading player…</div>';
+  const url = 'https://webtor.io/show?magnet=' + encodeURIComponent(magnet);
+  area.innerHTML = `<iframe src="${url}" allowfullscreen></iframe>`;
 }
 
-async function playStream(magnet, idx) {
+function downloadStream(magnet) {
   const area = document.getElementById('player-area');
-  area.innerHTML = '<div class="status">Starting stream… connecting to peers</div>';
-  try {
-    const c = ensureClient();
-    // Destroy previous torrents to avoid clutter
-    c.torrents.forEach(t => c.remove(t.infoHash));
-
-    const torrent = await new Promise((resolve, reject) => {
-      const t = c.add(magnet, { announce: ['wss://tracker.webtorrent.io', 'wss://tracker.btorrent.xyz'] }, resolve);
-      setTimeout(() => reject(new Error('timeout')), 25000);
-    });
-
-    const file = torrent.files.find(f => /\.(mp4|mkv|webm|avi|mov)$/i.test(f.name)) || torrent.files[0];
-    if (!file) {
-      area.innerHTML = '<div class="status">No playable video file found in torrent.</div>';
-      return;
-    }
-
-    area.innerHTML = '<video controls autoplay style="width:100%;max-height:420px"></video><div class="status" id="dl-status">Buffering…</div>';
-    const video = area.querySelector('video');
-    file.renderTo(video, { autoplay: true });
-
-    torrent.on('download', () => {
-      const st = document.getElementById('dl-status');
-      if (st) st.textContent = `Downloading ${(torrent.progress*100).toFixed(1)}% • ${torrent.numPeers} peers`;
-    });
-  } catch (e) {
-    area.innerHTML = '<div class="status">Could not start in-browser stream. This torrent may not have WebRTC peers. Try another stream or use Download.</div>';
-  }
-}
-
-async function downloadStream(magnet) {
-  const area = document.getElementById('player-area');
-  area.innerHTML = '<div class="status">Preparing download…</div>';
-  try {
-    const c = ensureClient();
-    const torrent = await new Promise((resolve, reject) => {
-      const t = c.add(magnet, { announce: ['wss://tracker.webtorrent.io'] }, resolve);
-      setTimeout(() => reject(new Error('timeout')), 20000);
-    });
-    const file = torrent.files.find(f => /\.(mp4|mkv|webm|avi|mov)$/i.test(f.name)) || torrent.files[0];
-    if (!file) {
-      area.innerHTML = '<div class="status">No file to download.</div>';
-      return;
-    }
-    area.innerHTML = '<div class="status">Downloading file… this may take a while.</div>';
-    const blob = await new Promise(res => file.getBlob(res));
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = file.name;
-    a.click();
-    area.innerHTML = '<div class="status">Download started.</div>';
-  } catch (e) {
-    area.innerHTML = '<div class="status">Download failed to start in browser. Try another stream.</div>';
-  }
+  area.innerHTML = '<div class="status">Opening download…</div>';
+  const url = 'https://webtor.io/show?magnet=' + encodeURIComponent(magnet);
+  area.innerHTML = `<iframe src="${url}" allowfullscreen></iframe><div class="status">Use the Download button inside the player for the file.</div>`;
 }
 
 function closeModal() {
   document.getElementById('modal').classList.remove('open');
-  if (client) {
-    client.destroy();
-    client = null;
-  }
+  const area = document.getElementById('player-area');
+  if (area) area.innerHTML = '';
 }
 
 async function login() {
