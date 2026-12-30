@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     port: int = 8000
     debug: bool = False
 
+    # Self-hosted Webtor base URL (e.g. https://webtor-production.up.railway.app)
+    # When set, Play uses this instead of the internal streamer.
+    webtor_url: str = ""
+
     enable_piratebay: bool = True
     enable_1337x: bool = True
     scraper_timeout: int = 15
