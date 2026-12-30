@@ -250,21 +250,32 @@ function playStream(magnet) {
     <div class="player-status" id="player-status">
       <div>
         <div class="spinner"></div>
-        <div>Connecting to torrent…<br>Loading first pieces (this can take 10-30s)</div>
+        <div id="status-text">Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">This can take 15-60 seconds</small></div>
       </div>
     </div>
     <video id="player" controls playsinline style="width:100%;background:#000"></video>
   `;
   const video = document.getElementById('player');
   const status = document.getElementById('player-status');
+  const statusText = document.getElementById('status-text');
+  let started = Date.now();
+  let errorShown = false;
+
   video.src = src;
 
+  const updateStatus = (msg) => {
+    if (!errorShown) statusText.innerHTML = msg;
+  };
+
   video.addEventListener('loadstart', () => {
-    status.innerHTML = '<div><div class="spinner"></div><div>Connecting to torrent…<br>Loading first pieces</div></div>';
+    updateStatus('Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">This can take 15-60 seconds</small>');
+  });
+  video.addEventListener('progress', () => {
+    updateStatus('Receiving data…<br>Buffering first pieces');
   });
   video.addEventListener('waiting', () => {
     status.classList.remove('hidden');
-    status.innerHTML = '<div><div class="spinner"></div><div>Buffering…</div></div>';
+    updateStatus('Buffering…<br>Waiting for more pieces');
   });
   video.addEventListener('canplay', () => {
     status.classList.add('hidden');
@@ -273,9 +284,27 @@ function playStream(magnet) {
     status.classList.add('hidden');
   });
   video.addEventListener('error', () => {
-    status.classList.remove('hidden');
-    status.innerHTML = '<div style="color:#e50914">Failed to start stream.<br>Try another torrent or wait a bit longer (low seeds).</div>';
+    // Don't fail immediately — wait a bit in case it's just slow
+    setTimeout(() => {
+      if (video.readyState < 2 && !errorShown) {
+        errorShown = true;
+        status.classList.remove('hidden');
+        status.innerHTML = '<div style="color:#e50914">Stream is taking longer than usual.<br>Try another torrent or wait a bit more.<br><small>High seed count does not always mean instant peers.</small></div>';
+      }
+    }, 20000);
   });
+
+  // Periodic status update while waiting
+  const interval = setInterval(() => {
+    if (status.classList.contains('hidden') || errorShown) {
+      clearInterval(interval);
+      return;
+    }
+    const secs = Math.floor((Date.now() - started) / 1000);
+    if (secs > 5 && video.readyState < 2) {
+      updateStatus(`Connecting to torrent… (${secs}s)<br>Finding peers & downloading first pieces<br><small style="color:#666">Popular torrents usually start in 15-45s</small>`);
+    }
+  }, 3000);
 
   video.play().catch(() => {});
 }
