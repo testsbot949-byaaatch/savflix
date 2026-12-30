@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Savflix</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<script src="https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/index.min.js" charset="utf-8" async></script>
 <style>
 :root { --bg:#0b0b10; --surface:#15151c; --accent:#e50914; --text:#fff; --muted:#9a9aa0; --card:#1c1c24; }
 * { box-sizing:border-box; margin:0; padding:0; }
@@ -43,12 +42,9 @@ h2 { font-size:20px; margin:16px 0 12px; font-weight:700; }
 .stream { background:#1f1f28; padding:12px; border-radius:10px; margin:8px 0; display:flex; justify-content:space-between; align-items:center; font-size:13px; gap:8px; }
 .stream span { flex:1; user-select:none; -webkit-user-select:none; }
 .close { position:absolute; top:12px; right:16px; background:rgba(0,0,0,0.6); border:none; color:white; font-size:24px; cursor:pointer; z-index:10; width:36px; height:36px; border-radius:50%; }
-.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:280px; display:flex; align-items:center; justify-content:center; color:#888; overflow:hidden; position:relative; }
+.player-area { background:#000; margin:12px 0; border-radius:12px; min-height:280px; display:flex; align-items:center; justify-content:center; color:#aaa; overflow:hidden; position:relative; font-size:14px; text-align:center; padding:16px; }
 .player-area video, .player-area iframe { width:100%; max-height:70vh; background:#000; border:none; }
-.player-status { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.75); z-index:2; padding:20px; text-align:center; }
-.player-status.hidden { display:none; }
-.spinner { width:40px; height:40px; border:4px solid #333; border-top-color:var(--accent); border-radius:50%; animation:spin 0.8s linear infinite; margin:0 auto 12px; }
-@keyframes spin { to { transform:rotate(360deg); } }
+.debug { font-family:monospace; font-size:12px; color:#0f0; background:#111; padding:8px; border-radius:6px; margin-top:8px; white-space:pre-wrap; word-break:break-all; }
 .form { max-width:400px; margin:20px auto; }
 .form input { width:100%; padding:12px; margin:8px 0; border-radius:8px; border:1px solid #333; background:#1a1a22; color:white; }
 .status { font-size:13px; color:#aaa; line-height:1.4; padding:16px; text-align:center; }
@@ -116,7 +112,9 @@ async function loadConfig() {
       const c = await r.json();
       webtorBase = (c.webtor_url || '').replace(/\/$/, '');
     }
-  } catch {}
+  } catch (e) {
+    console.log('config error', e);
+  }
 }
 
 function authHeaders() {
@@ -219,7 +217,8 @@ async function openDetail(id, type) {
       <p style="color:#aaa;margin:12px 0;line-height:1.5">${d.overview||''}</p>
       ${castHtml}
       <div class="player-area" id="player-area">
-        <div class="status">Select a stream and tap <strong>Play</strong> to watch in-site.</div>
+        Select a stream and tap <strong>Play</strong>.<br>
+        <div class="debug" id="debug">webtorBase: ${webtorBase || '(not set - using internal streamer)'}</div>
       </div>
       <div id="streams-container"><strong>Available Streams</strong><div id="streams-list">Loading streams…</div></div>
     </div>
@@ -257,76 +256,62 @@ async function openDetail(id, type) {
 
 function playStream(magnet) {
   const area = document.getElementById('player-area');
-  if (webtorBase) {
-    // Use self-hosted Webtor embed
-    const showUrl = webtorBase + '/show?magnet=' + encodeURIComponent(magnet);
-    area.innerHTML = `<iframe src="${showUrl}" style="width:100%;height:70vh;border:none;background:#000" allowfullscreen></iframe>`;
-    return;
-  }
-  // Fallback to internal streamer
-  const src = '/stream?magnet=' + encodeURIComponent(magnet);
-  area.innerHTML = `
-    <div class="player-status" id="player-status">
-      <div>
-        <div class="spinner"></div>
-        <div id="status-text">Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">Can take up to 3 minutes</small></div>
-      </div>
-    </div>
-    <video id="player" controls playsinline style="width:100%;background:#000"></video>
-  `;
-  const video = document.getElementById('player');
-  const status = document.getElementById('player-status');
-  const statusText = document.getElementById('status-text');
-  let started = Date.now();
-  let errorShown = false;
-
-  video.src = src;
-
-  const updateStatus = (msg) => {
-    if (!errorShown) statusText.innerHTML = msg;
+  const debug = (msg) => {
+    area.innerHTML = `<div style="color:#0f0;font-family:monospace;font-size:13px;line-height:1.5;padding:12px">${msg}</div>`;
   };
 
-  video.addEventListener('loadstart', () => {
-    updateStatus('Connecting to torrent…<br>Fetching metadata & finding peers<br><small style="color:#666">Can take up to 3 minutes</small>');
-  });
-  video.addEventListener('progress', () => {
-    updateStatus('Receiving data…<br>Buffering first pieces');
-  });
-  video.addEventListener('waiting', () => {
-    status.classList.remove('hidden');
-    updateStatus('Buffering…<br>Waiting for more pieces');
-  });
-  video.addEventListener('canplay', () => {
-    status.classList.add('hidden');
-  });
-  video.addEventListener('playing', () => {
-    status.classList.add('hidden');
-  });
-  video.addEventListener('error', () => {
+  if (webtorBase) {
+    const showUrl = webtorBase + '/show?magnet=' + encodeURIComponent(magnet);
+    debug(`Using self-hosted Webtor<br>URL: ${showUrl}<br>Loading iframe…`);
     setTimeout(() => {
-      if (video.readyState < 2 && !errorShown) {
-        errorShown = true;
-        status.classList.remove('hidden');
-        status.innerHTML = '<div style="color:#e50914">Stream is taking longer than usual.<br>Try another torrent or wait a bit more.<br><small>High seed count does not always mean instant peers.</small></div>';
+      area.innerHTML = `<iframe src="${showUrl}" style="width:100%;height:70vh;border:none;background:#000" allowfullscreen></iframe>`;
+    }, 800);
+    return;
+  }
+
+  // Internal streamer path
+  const src = '/stream?magnet=' + encodeURIComponent(magnet);
+  debug(`Internal streamer (WEBTOR_URL not set)<br>Requesting: ${src}<br>Starting…`);
+
+  setTimeout(() => {
+    area.innerHTML = `
+      <div style="width:100%">
+        <video id="player" controls playsinline style="width:100%;background:#000"></video>
+        <div class="debug" id="live-debug">Connecting…</div>
+      </div>
+    `;
+    const video = document.getElementById('player');
+    const live = document.getElementById('live-debug');
+    let started = Date.now();
+
+    const update = (extra = '') => {
+      const secs = Math.floor((Date.now() - started) / 1000);
+      live.textContent = `time: ${secs}s | readyState: ${video.readyState} | networkState: ${video.networkState} ${extra}`;
+    };
+
+    video.src = src;
+    video.addEventListener('loadstart', () => update('loadstart'));
+    video.addEventListener('progress', () => update('progress'));
+    video.addEventListener('waiting', () => update('waiting'));
+    video.addEventListener('canplay', () => update('canplay'));
+    video.addEventListener('error', () => {
+      update('ERROR');
+      live.style.color = '#e50914';
+      live.textContent += ' | Stream endpoint failed or returned nothing';
+    });
+
+    const t = setInterval(() => {
+      if (!document.getElementById('player')) { clearInterval(t); return; }
+      update();
+      if (Date.now() - started > 180000) {
+        clearInterval(t);
+        live.style.color = '#e50914';
+        live.textContent = 'Timed out after 3 min. Internal streamer is not producing data. Set WEBTOR_URL.';
       }
-    }, 180000);
-  });
+    }, 1000);
 
-  const interval = setInterval(() => {
-    if (status.classList.contains('hidden') || errorShown) {
-      clearInterval(interval);
-      return;
-    }
-    const secs = Math.floor((Date.now() - started) / 1000);
-    if (secs > 5 && video.readyState < 2) {
-      const mins = Math.floor(secs / 60);
-      const rem = secs % 60;
-      const timeStr = mins > 0 ? `${mins}m ${rem}s` : `${secs}s`;
-      updateStatus(`Connecting to torrent… (${timeStr})<br>Finding peers & downloading first pieces<br><small style="color:#666">Will keep trying for up to 3+ minutes</small>`);
-    }
-  }, 3000);
-
-  video.play().catch(() => {});
+    video.play().catch(e => update('play() rejected: ' + e.message));
+  }, 600);
 }
 
 function downloadStream(magnet) {
@@ -335,13 +320,7 @@ function downloadStream(magnet) {
     return;
   }
   const src = '/stream?magnet=' + encodeURIComponent(magnet);
-  const a = document.createElement('a');
-  a.href = src;
-  a.download = 'movie.mp4';
-  a.target = '_blank';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  window.open(src, '_blank');
 }
 
 function closeModal() {
