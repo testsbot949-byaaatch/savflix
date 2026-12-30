@@ -15,8 +15,8 @@ _lock = asyncio.Lock()
 
 async def _fetch_torrent_bytes(magnet: str) -> Optional[bytes]:
     try:
-        m2t = Magnet2Torrent(magnet, timeout=45)
-        _, data = await asyncio.wait_for(m2t.retrieve_torrent(), timeout=50)
+        m2t = Magnet2Torrent(magnet, timeout=90)
+        _, data = await asyncio.wait_for(m2t.retrieve_torrent(), timeout=100)
         if data and len(data) > 100:
             return data
     except Exception as e:
@@ -43,7 +43,7 @@ async def get_or_start_download(magnet: str) -> Optional[dict]:
 
     try:
         torrent = Torrent(io.BytesIO(data))
-        await asyncio.wait_for(torrent.init(dht_enabled=True), timeout=30)
+        await asyncio.wait_for(torrent.init(dht_enabled=True), timeout=60)
     except Exception as e:
         logger.error(f"Torrent init failed: {e}")
         return None
@@ -87,7 +87,7 @@ async def stream_range(entry: dict, start: int, end: int, chunk: int = 65536) ->
     end = min(end, max(size - 1, 0))
     pos = start
     waited = 0
-    max_wait = 180  # seconds
+    max_wait = 300  # 5 minutes
 
     while pos <= end and waited < max_wait:
         written = 0
