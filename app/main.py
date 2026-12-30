@@ -49,6 +49,10 @@ async def root_ui():
         return FileResponse(index_path)
     return {"status": "ok", "service": "savflix"}
 
+@app.get("/config")
+async def public_config():
+    return {"webtor_url": settings.webtor_url or ""}
+
 @app.get("/health")
 async def health():
     return {"status": "healthy"}
