@@ -63,7 +63,7 @@ async def resolve_torrents(tmdb_id: int, type: str = Query("movie", pattern="^(m
     except Exception as e:
         raise HTTPException(status_code=404, detail=f"Media not found: {e}")
     query = _build_query(title, year)
-    results, sources = await aggregator.search(query)
+    results, sources = await aggregator.search(query, imdb_id=imdb_id)
     return ResolveResponse(tmdb_id=tmdb_id, title=title, year=year, imdb_id=imdb_id, results=results, sources_queried=sources)
 
 @router.get("/streams/{tmdb_id}", response_model=StreamsResponse)
@@ -84,13 +84,12 @@ async def get_streams(tmdb_id: int, type: str = Query("movie", pattern="^(movie|
     except Exception as e:
         raise HTTPException(status_code=404, detail=f"Media not found: {e}")
     query = _build_query(title, year)
-    results, sources = await aggregator.search(query)
+    results, sources = await aggregator.search(query, imdb_id=imdb_id)
     streams = _to_streams(results)
     return StreamsResponse(tmdb_id=tmdb_id, title=title, year=year, imdb_id=imdb_id, streams=streams, sources_queried=sources)
 
 @router.get("/download/{tmdb_id}")
 async def download_best(tmdb_id: int, type: str = Query("movie", pattern="^(movie|tv)$"), quality: str = Query(None)):
-    """Return best magnet as JSON so the frontend can handle it in-page."""
     if not tmdb.api_key:
         raise HTTPException(status_code=503, detail="TMDB_API_KEY not configured")
     try:
@@ -98,14 +97,16 @@ async def download_best(tmdb_id: int, type: str = Query("movie", pattern="^(movi
             media = await tmdb.get_movie(tmdb_id)
             title = media.title
             year = (media.release_date or "")[:4] or None
+            imdb_id = media.imdb_id
         else:
             media = await tmdb.get_tv(tmdb_id)
             title = media.name
             year = (media.first_air_date or "")[:4] or None
+            imdb_id = (media.external_ids or {}).get("imdb_id")
     except Exception as e:
         raise HTTPException(status_code=404, detail=f"Media not found: {e}")
     query = _build_query(title, year)
-    results, _ = await aggregator.search(query)
+    results, _ = await aggregator.search(query, imdb_id=imdb_id)
     if not results:
         return JSONResponse({"error": "No torrents found", "magnet": None}, status_code=404)
     candidates = results
