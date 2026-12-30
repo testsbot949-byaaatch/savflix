@@ -1,27 +1,31 @@
-import io
 import os
 import asyncio
 import tempfile
 import logging
 from typing import AsyncIterator, Optional, Dict
-from magnet2torrent import Magnet2Torrent
-from aiotorrent import Torrent, DownloadStrategy
+import libtorrent as lt
 
 logger = logging.getLogger("savflix.streamer")
 
-# Cache active torrents by infohash so multiple Range requests share one download
 _active: Dict[str, dict] = {}
 _lock = asyncio.Lock()
+_session: Optional[lt.session] = None
 
-async def _fetch_torrent_bytes(magnet: str) -> Optional[bytes]:
-    try:
-        m2t = Magnet2Torrent(magnet, timeout=90)
-        _, data = await asyncio.wait_for(m2t.retrieve_torrent(), timeout=100)
-        if data and len(data) > 100:
-            return data
-    except Exception as e:
-        logger.warning(f"magnet2torrent failed: {e}")
-    return None
+def _get_session() -> lt.session:
+    global _session
+    if _session is None:
+        settings = {
+            "listen_interfaces": "0.0.0.0:6881",
+            "enable_dht": True,
+            "enable_lsd": True,
+            "enable_upnp": False,
+            "enable_natpmp": False,
+            "alert_mask": lt.alert.category_t.status_notification | lt.alert.category_t.error_notification,
+        }
+        _session = lt.session(settings)
+        _session.start_dht()
+        logger.info("libtorrent session started")
+    return _session
 
 def _infohash(magnet: str) -> str:
     if "btih:" in magnet.lower():
@@ -33,49 +37,59 @@ async def get_or_start_download(magnet: str) -> Optional[dict]:
     ih = _infohash(magnet)
     async with _lock:
         existing = _active.get(ih)
-        if existing and existing.get("task") and not existing["task"].done():
+        if existing and not existing.get("done"):
             return existing
 
-    data = await _fetch_torrent_bytes(magnet)
-    if not data:
-        logger.error("Could not retrieve .torrent metadata")
-        return None
+    ses = _get_session()
+    tmpdir = tempfile.mkdtemp(prefix="savflix_")
 
     try:
-        torrent = Torrent(io.BytesIO(data))
-        await asyncio.wait_for(torrent.init(dht_enabled=True), timeout=60)
+        params = lt.parse_magnet_uri(magnet)
+        params.save_path = tmpdir
+        params.storage_mode = lt.storage_mode_t.storage_mode_sparse
+        handle = ses.add_torrent(params)
     except Exception as e:
-        logger.error(f"Torrent init failed: {e}")
+        logger.error(f"Failed to add magnet: {e}")
         return None
 
-    video = None
-    candidates = [f for f in torrent.files if any(str(f.name).lower().endswith(ext) for ext in (".mp4", ".mkv", ".webm", ".avi", ".mov"))]
-    if candidates:
-        video = max(candidates, key=lambda f: getattr(f, "size", 0))
-    if not video:
-        logger.error("No video file found in torrent")
+    # Wait for metadata
+    for _ in range(120):  # up to ~2 min
+        if handle.has_metadata():
+            break
+        await asyncio.sleep(1)
+    if not handle.has_metadata():
+        logger.error("Timeout waiting for metadata")
         return None
 
-    tmpdir = tempfile.mkdtemp(prefix="savflix_")
-    safe_name = os.path.basename(str(video.name)).replace("/", "_") or "video.mp4"
-    video.path = os.path.join(tmpdir, safe_name)
+    ti = handle.get_torrent_info()
+    video_idx = None
+    max_size = 0
+    for i in range(ti.num_files()):
+        f = ti.files().file_path(i)
+        name = os.path.basename(f).lower()
+        if any(name.endswith(ext) for ext in (".mp4", ".mkv", ".webm", ".avi", ".mov")):
+            sz = ti.files().file_size(i)
+            if sz > max_size:
+                max_size = sz
+                video_idx = i
 
-    async def _dl():
-        try:
-            logger.info(f"Starting sequential download of {video.name} ({video.size} bytes)")
-            await torrent.download(video, strategy=DownloadStrategy.SEQUENTIAL)
-            logger.info("Download finished")
-        except Exception as e:
-            logger.error(f"Download error: {e}")
+    if video_idx is None:
+        logger.error("No video file in torrent")
+        return None
 
-    task = asyncio.create_task(_dl())
+    # Prioritize sequential for streaming
+    handle.set_sequential_download(True)
+    priorities = [0] * ti.num_files()
+    priorities[video_idx] = 1
+    handle.prioritize_files(priorities)
+
+    file_path = os.path.join(tmpdir, ti.files().file_path(video_idx))
     entry = {
-        "torrent": torrent,
-        "file": video,
-        "path": video.path,
-        "size": getattr(video, "size", 0),
-        "task": task,
+        "handle": handle,
+        "path": file_path,
+        "size": max_size,
         "tmpdir": tmpdir,
+        "done": False,
     }
     async with _lock:
         _active[ih] = entry
@@ -84,34 +98,32 @@ async def get_or_start_download(magnet: str) -> Optional[dict]:
 async def stream_range(entry: dict, start: int, end: int, chunk: int = 65536) -> AsyncIterator[bytes]:
     path = entry["path"]
     size = entry["size"]
-    end = min(end, max(size - 1, 0))
+    end = min(end, size - 1)
     pos = start
     waited = 0
-    max_wait = 300  # 5 minutes
+    max_wait = 300
 
     while pos <= end and waited < max_wait:
-        written = 0
-        try:
-            written = entry["file"].get_bytes_written() or 0
-        except Exception:
-            written = 0
-
-        if written > pos or (os.path.exists(path) and os.path.getsize(path) > pos):
+        if os.path.exists(path):
             try:
                 with open(path, "rb") as f:
                     f.seek(pos)
-                    to_read = min(chunk, end - pos + 1, max(0, written - pos if written else os.path.getsize(path) - pos))
-                    data = f.read(to_read)
+                    data = f.read(min(chunk, end - pos + 1))
                     if data:
                         yield data
                         pos += len(data)
                         waited = 0
                         continue
-            except Exception as e:
-                logger.debug(f"Read error: {e}")
+            except Exception:
+                pass
 
-        await asyncio.sleep(0.25)
-        waited += 0.25
+        # Check progress
+        status = entry["handle"].status()
+        if status.state == lt.torrent_status.seeding or status.progress >= 0.99:
+            entry["done"] = True
+
+        await asyncio.sleep(0.3)
+        waited += 0.3
 
     if pos <= end:
-        logger.warning("Stream timed out waiting for more data")
+        logger.warning("Stream timed out")
